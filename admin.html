@@ -15,7 +15,6 @@
   h1 {
     color: #007bff;
     font-size: 20px;
-    margin: 10px 0;
     text-align: center;
   }
 
@@ -24,9 +23,9 @@
     justify-content: space-between;
     align-items: center;
     flex-wrap: wrap;
+    gap: 10px;
     max-width: 1100px;
     margin: auto;
-    gap: 10px;
   }
 
   button {
@@ -37,26 +36,25 @@
     font-size: 14px;
   }
 
-  .logout {
-    background: #dc3545;
-    color: white;
-  }
+  .logout { background: #dc3545; color: white; }
+  .export { background: #28a745; color: white; }
+  .delete { background: #dc3545; color: white; }
+  .withdraw { background: #007bff; color: white; }
 
-  .export {
-    background: #28a745;
-    color: white;
-    margin-bottom: 10px;
-  }
-
-  .stats {
+  .stats, .withdraw-box {
     max-width: 1100px;
-    margin: 15px auto;
+    margin: 10px auto;
     background: white;
     padding: 15px;
     border-radius: 10px;
-    font-size: 18px;
-    box-shadow: 0 0 10px rgba(0,0,0,0.1);
     text-align: center;
+    box-shadow: 0 0 10px rgba(0,0,0,0.1);
+  }
+
+  .withdraw-box input {
+    padding: 8px;
+    width: 150px;
+    margin-right: 5px;
   }
 
   .container {
@@ -65,21 +63,20 @@
     background: white;
     padding: 10px;
     border-radius: 10px;
-    box-shadow: 0 0 10px rgba(0,0,0,0.1);
     overflow-x: auto;
   }
 
   table {
     width: 100%;
     border-collapse: collapse;
-    min-width: 900px;
+    min-width: 1000px;
   }
 
   th, td {
     padding: 8px;
     border: 1px solid #ddd;
-    text-align: center;
     font-size: 13px;
+    text-align: center;
     white-space: nowrap;
   }
 
@@ -90,24 +87,10 @@
     top: 0;
   }
 
-  @media (max-width: 600px) {
-    h1 {
-      font-size: 18px;
-    }
-
-    .stats {
-      font-size: 16px;
-      padding: 12px;
-    }
-
-    button {
+  @media (max-width:600px) {
+    button, .withdraw-box input {
       width: 100%;
-      font-size: 14px;
-    }
-
-    .top-bar {
-      flex-direction: column;
-      align-items: stretch;
+      margin: 5px 0;
     }
   }
 </style>
@@ -118,7 +101,7 @@
 <!-- 🔒 LOGIN PROTECTION -->
 <script>
   if (localStorage.getItem("adminLoggedIn") !== "true") {
-    window.location.href = "index.html";
+    window.location.href = "admin-login.html";
   }
 </script>
 
@@ -128,31 +111,34 @@
 </div>
 
 <div class="stats">
-  💰 Total Amount Collected: ₦<span id="totalAmount">0</span>
+  💰 Available Balance: ₦<span id="totalAmount">0</span>
+</div>
+
+<div class="withdraw-box">
+  <input type="number" id="withdrawAmount" placeholder="Withdraw Amount">
+  <button class="withdraw" onclick="withdraw()">Withdraw</button>
 </div>
 
 <div class="container">
-  <button class="export" onclick="exportCSV()">Export Payments (CSV)</button>
+  <button class="export" onclick="exportCSV()">Export CSV</button>
+  <button class="delete" onclick="resetAll()">Reset All Payments</button>
 
   <table>
     <thead>
       <tr>
         <th>#</th>
         <th>Name</th>
-        <th>Matric No</th>
-        <th>Department</th>
+        <th>Matric</th>
+        <th>Dept</th>
         <th>Level</th>
         <th>Email</th>
-        <th>Amount (₦)</th>
-        <th>Transaction ID</th>
+        <th>Amount</th>
+        <th>Transaction</th>
         <th>Date</th>
+        <th>Action</th>
       </tr>
     </thead>
-    <tbody id="paymentsTable">
-      <tr>
-        <td colspan="9">Loading payments...</td>
-      </tr>
-    </tbody>
+    <tbody id="paymentsTable"></tbody>
   </table>
 </div>
 
@@ -160,11 +146,8 @@
 <script type="module">
   import { initializeApp } from "https://www.gstatic.com/firebasejs/11.5.0/firebase-app.js";
   import { 
-    getFirestore, 
-    collection, 
-    onSnapshot, 
-    query, 
-    orderBy 
+    getFirestore, collection, onSnapshot, query,
+    orderBy, deleteDoc, doc, addDoc, getDocs
   } from "https://www.gstatic.com/firebasejs/11.5.0/firebase-firestore.js";
 
   const firebaseConfig = {
@@ -179,67 +162,89 @@
   const app = initializeApp(firebaseConfig);
   const db = getFirestore(app);
 
+  let totalPayments = 0;
+  let totalWithdrawals = 0;
+
   const paymentsTable = document.getElementById("paymentsTable");
   const totalAmountEl = document.getElementById("totalAmount");
 
-  const q = query(collection(db, "payments"), orderBy("timestamp", "desc"));
-
-  onSnapshot(q, (snapshot) => {
+  // Payments listener
+  onSnapshot(query(collection(db,"payments"),orderBy("timestamp","desc")), snap=>{
     paymentsTable.innerHTML = "";
-    let total = 0;
-    let index = 1;
-
-    snapshot.forEach(doc => {
-      const data = doc.data();
-      total += data.amount || 0;
-
-      const date = data.timestamp?.toDate().toLocaleString() || "—";
-
-      paymentsTable.innerHTML += `
-        <tr>
-          <td>${index++}</td>
-          <td>${data.name}</td>
-          <td>${data.matricNumber}</td>
-          <td>${data.department}</td>
-          <td>${data.level}</td>
-          <td>${data.email}</td>
-          <td>${data.amount}</td>
-          <td>${data.transactionId}</td>
-          <td>${date}</td>
-        </tr>
-      `;
+    totalPayments = 0;
+    let i=1;
+    snap.forEach(d=>{
+      const p=d.data();
+      totalPayments+=p.amount||0;
+      paymentsTable.innerHTML+=`
+      <tr>
+        <td>${i++}</td>
+        <td>${p.name}</td>
+        <td>${p.matricNumber}</td>
+        <td>${p.department}</td>
+        <td>${p.level}</td>
+        <td>${p.email}</td>
+        <td>${p.amount}</td>
+        <td>${p.transactionId}</td>
+        <td>${p.timestamp?.toDate().toLocaleString()}</td>
+        <td><button class="delete" onclick="deletePayment('${d.id}')">Delete</button></td>
+      </tr>`;
     });
-
-    totalAmountEl.textContent = total.toLocaleString();
+    updateBalance();
   });
-</script>
 
-<script>
-function logout() {
-  localStorage.removeItem("adminLoggedIn");
-  window.location.href = "index.html";
-}
+  // Withdrawals listener
+  onSnapshot(collection(db,"withdrawals"), snap=>{
+    totalWithdrawals=0;
+    snap.forEach(d=>totalWithdrawals+=d.data().amount||0);
+    updateBalance();
+  });
 
-function exportCSV() {
-  let csv = "Name,Matric,Department,Level,Email,Amount,TransactionID,Date\n";
-  document.querySelectorAll("#paymentsTable tr").forEach(row => {
-    let cols = row.querySelectorAll("td");
-    if (cols.length) {
-      let data = [];
-      cols.forEach((col, i) => {
-        if (i !== 0) data.push(col.innerText);
-      });
-      csv += data.join(",") + "\n";
+  function updateBalance(){
+    totalAmountEl.textContent=(totalPayments-totalWithdrawals).toLocaleString();
+  }
+
+  window.deletePayment=async id=>{
+    if(confirm("Delete this payment?")){
+      await deleteDoc(doc(db,"payments",id));
     }
-  });
+  }
 
-  const blob = new Blob([csv], { type: "text/csv" });
-  const link = document.createElement("a");
-  link.href = URL.createObjectURL(blob);
-  link.download = "COLBIOSSA_Payments.csv";
-  link.click();
-}
+  window.resetAll=async ()=>{
+    if(!confirm("Reset ALL payments?"))return;
+    const snap=await getDocs(collection(db,"payments"));
+    snap.forEach(d=>deleteDoc(d.ref));
+  }
+
+  window.withdraw=async ()=>{
+    const amt=Number(document.getElementById("withdrawAmount").value);
+    if(!amt||amt<=0)return alert("Enter valid amount");
+    if(amt>totalPayments-totalWithdrawals)return alert("Insufficient balance");
+    await addDoc(collection(db,"withdrawals"),{
+      amount:amt,
+      date:new Date()
+    });
+    document.getElementById("withdrawAmount").value="";
+  }
+
+  window.logout=()=>{
+    localStorage.removeItem("adminLoggedIn");
+    location.href="admin-login.html";
+  }
+
+  window.exportCSV=()=>{
+    let csv="Name,Matric,Dept,Level,Email,Amount,Transaction,Date\n";
+    document.querySelectorAll("#paymentsTable tr").forEach(r=>{
+      const t=r.querySelectorAll("td");
+      if(t.length) csv+=`${t[1].innerText},${t[2].innerText},${t[3].innerText},${t[4].innerText},${t[5].innerText},${t[6].innerText},${t[7].innerText},${t[8].innerText}\n`;
+    });
+    const b=new Blob([csv],{type:"text/csv"});
+    const a=document.createElement("a");
+    a.href=URL.createObjectURL(b);
+    a.download="payments.csv";
+    a.click();
+  }
 </script>
 
 </body>
-</html>
+</html>    
