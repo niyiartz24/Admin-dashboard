@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>COLBIOSSA Admin Dashboard</title>
+
+<style>
+  body {
+    font-family: Poppins, sans-serif;
+    background: #f4f7fc;
+    padding: 10px;
+  }
+
+  h1 {
+    color: #007bff;
+    font-size: 20px;
+    margin: 10px 0;
+    text-align: center;
+  }
+
+  .top-bar {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    max-width: 1100px;
+    margin: auto;
+    gap: 10px;
+  }
+
+  button {
+    padding: 8px 12px;
+    border: none;
+    cursor: pointer;
+    border-radius: 5px;
+    font-size: 14px;
+  }
+
+  .logout {
+    background: #dc3545;
+    color: white;
+  }
+
+  .export {
+    background: #28a745;
+    color: white;
+    margin-bottom: 10px;
+  }
+
+  .stats {
+    max-width: 1100px;
+    margin: 15px auto;
+    background: white;
+    padding: 15px;
+    border-radius: 10px;
+    font-size: 18px;
+    box-shadow: 0 0 10px rgba(0,0,0,0.1);
+    text-align: center;
+  }
+
+  .container {
+    max-width: 1100px;
+    margin: auto;
+    background: white;
+    padding: 10px;
+    border-radius: 10px;
+    box-shadow: 0 0 10px rgba(0,0,0,0.1);
+    overflow-x: auto;
+  }
+
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    min-width: 900px;
+  }
+
+  th, td {
+    padding: 8px;
+    border: 1px solid #ddd;
+    text-align: center;
+    font-size: 13px;
+    white-space: nowrap;
+  }
+
+  th {
+    background: #007bff;
+    color: white;
+    position: sticky;
+    top: 0;
+  }
+
+  @media (max-width: 600px) {
+    h1 {
+      font-size: 18px;
+    }
+
+    .stats {
+      font-size: 16px;
+      padding: 12px;
+    }
+
+    button {
+      width: 100%;
+      font-size: 14px;
+    }
+
+    .top-bar {
+      flex-direction: column;
+      align-items: stretch;
+    }
+  }
+</style>
+</head>
+
+<body>
+
+<!-- 🔒 LOGIN PROTECTION -->
+<script>
+  if (localStorage.getItem("adminLoggedIn") !== "true") {
+    window.location.href = "index.html";
+  }
+</script>
+
+<div class="top-bar">
+  <h1>COLBIOSSA Admin Dashboard</h1>
+  <button class="logout" onclick="logout()">Logout</button>
+</div>
+
+<div class="stats">
+  💰 Total Amount Collected: ₦<span id="totalAmount">0</span>
+</div>
+
+<div class="container">
+  <button class="export" onclick="exportCSV()">Export Payments (CSV)</button>
+
+  <table>
+    <thead>
+      <tr>
+        <th>#</th>
+        <th>Name</th>
+        <th>Matric No</th>
+        <th>Department</th>
+        <th>Level</th>
+        <th>Email</th>
+        <th>Amount (₦)</th>
+        <th>Transaction ID</th>
+        <th>Date</th>
+      </tr>
+    </thead>
+    <tbody id="paymentsTable">
+      <tr>
+        <td colspan="9">Loading payments...</td>
+      </tr>
+    </tbody>
+  </table>
+</div>
+
+<!-- 🔥 FIREBASE -->
+<script type="module">
+  import { initializeApp } from "https://www.gstatic.com/firebasejs/11.5.0/firebase-app.js";
+  import { 
+    getFirestore, 
+    collection, 
+    onSnapshot, 
+    query, 
+    orderBy 
+  } from "https://www.gstatic.com/firebasejs/11.5.0/firebase-firestore.js";
+
+  const firebaseConfig = {
+    apiKey: "AIzaSyAQFEtsz8zNk7_aZUnnGBc82WLuq04Cpac",
+    authDomain: "colbiossa-cd6ed.firebaseapp.com",
+    projectId: "colbiossa-cd6ed",
+    storageBucket: "colbiossa-cd6ed.firebasestorage.app",
+    messagingSenderId: "576986211882",
+    appId: "1:576986211882:web:55b25724f2cda362730553"
+  };
+
+  const app = initializeApp(firebaseConfig);
+  const db = getFirestore(app);
+
+  const paymentsTable = document.getElementById("paymentsTable");
+  const totalAmountEl = document.getElementById("totalAmount");
+
+  const q = query(collection(db, "payments"), orderBy("timestamp", "desc"));
+
+  onSnapshot(q, (snapshot) => {
+    paymentsTable.innerHTML = "";
+    let total = 0;
+    let index = 1;
+
+    snapshot.forEach(doc => {
+      const data = doc.data();
+      total += data.amount || 0;
+
+      const date = data.timestamp?.toDate().toLocaleString() || "—";
+
+      paymentsTable.innerHTML += `
+        <tr>
+          <td>${index++}</td>
+          <td>${data.name}</td>
+          <td>${data.matricNumber}</td>
+          <td>${data.department}</td>
+          <td>${data.level}</td>
+          <td>${data.email}</td>
+          <td>${data.amount}</td>
+          <td>${data.transactionId}</td>
+          <td>${date}</td>
+        </tr>
+      `;
+    });
+
+    totalAmountEl.textContent = total.toLocaleString();
+  });
+</script>
+
+<script>
+function logout() {
+  localStorage.removeItem("adminLoggedIn");
+  window.location.href = "index.html";
+}
+
+function exportCSV() {
+  let csv = "Name,Matric,Department,Level,Email,Amount,TransactionID,Date\n";
+  document.querySelectorAll("#paymentsTable tr").forEach(row => {
+    let cols = row.querySelectorAll("td");
+    if (cols.length) {
+      let data = [];
+      cols.forEach((col, i) => {
+        if (i !== 0) data.push(col.innerText);
+      });
+      csv += data.join(",") + "\n";
+    }
+  });
+
+  const blob = new Blob([csv], { type: "text/csv" });
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(blob);
+  link.download = "COLBIOSSA_Payments.csv";
+  link.click();
+}
+</script>
+
+</body>
+</html>
